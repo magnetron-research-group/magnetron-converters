@@ -10,3 +10,7 @@ wheels/
 .venv
 
 .idea/
+
+# Local converter outputs
+*.mag
+model_card*.md

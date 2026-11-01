@@ -7,14 +7,18 @@ requires-python = ">=3.14"
 dependencies = [
     "huggingface-hub>=2.2.0",
     "magnetron>=0.2.3",
+    "magnetron-models",
     "rich>=15.0.0",
     "ruff>=0.17.0",
     "safetensors>=0.8.0",
     "torch>=2.14.1",
 ]
 
-[tool.uv] # We always want to use latest magnetron
-upgrade-package = ["magnetron"]
+[tool.uv] # We always want to use latest magnetron + magnetron-models
+upgrade-package = ["magnetron", "magnetron-models"]
+
+[tool.uv.sources]
+magnetron-models = { git = "https://github.com/magnetron-research-group/magnetron-models", branch = "main" }
 
 [project.scripts]
 convert-whisper = "magnetron_converters.converters.whisper:main"

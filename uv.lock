@@ -250,6 +250,7 @@ source = { editable = "." }
 dependencies = [
     { name = "huggingface-hub" },
     { name = "magnetron" },
+    { name = "magnetron-models" },
     { name = "rich" },
     { name = "ruff" },
     { name = "safetensors" },
@@ -260,10 +261,19 @@ dependencies = [
 requires-dist = [
     { name = "huggingface-hub", specifier = ">=2.2.0" },
     { name = "magnetron", specifier = ">=0.2.3" },
+    { name = "magnetron-models", git = "https://github.com/magnetron-research-group/magnetron-models?branch=main" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "ruff", specifier = ">=0.17.0" },
     { name = "safetensors", specifier = ">=0.8.0" },
     { name = "torch", specifier = ">=2.14.1" },
+]
+
+[[package]]
+name = "magnetron-models"
+version = "0.1.0"
+source = { git = "https://github.com/magnetron-research-group/magnetron-models?branch=main#e31a9f41224bcc11eea4814b4d479bde5e6cca66" }
+dependencies = [
+    { name = "magnetron" },
 ]
 
 [[package]]

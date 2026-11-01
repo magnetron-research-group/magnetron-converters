@@ -8,6 +8,7 @@
 # +---------------------------------------------------------------------+
 
 import math
+from dataclasses import fields
 from typing import Any
 
 from magnetron import Tensor, dtype
@@ -23,6 +24,10 @@ _KNOWN_MODELS: tuple[str, ...] = (
     'openai/whisper-large-v3',
     'openai/whisper-large-v3-turbo',
 )
+
+
+def from_hf_config(repo_id: str, raw: dict[str, Any]) -> Config:
+    return Config(repo_id=repo_id, **{f.name: raw[f.name] for f in fields(Config) if f.name != 'repo_id' and f.name in raw})
 
 
 def _mag_key_for(hf_key: str) -> str | None:
@@ -92,7 +97,7 @@ def convert(
     hf_config = common.load_hf_config(repo_dir)
     if hf_config.get('model_type') != 'whisper':
         raise ValueError(f'{repo} is not a Whisper model (model_type={hf_config.get("model_type")})')
-    cfg = Config.from_hf_config(repo, hf_config)
+    cfg = from_hf_config(repo, hf_config)
     plan = common.plan_tensors(repo_dir, mag_key_for=_mag_key_for, dtype_for=common.dtype_policy(mag_dtype))
     _validate(plan, cfg)
     preproc = common.load_hf_config(repo_dir, 'preprocessor_config.json')

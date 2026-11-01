@@ -42,8 +42,10 @@ _MAG_DTYPE_NAMES: dict[str, dtype.DType] = {dt.name: dt for dt in _TORCH_DTYPE_T
 
 MagKeyFor = Callable[[str], str | None]
 
+
 def mag_dtype_from_str(dtype_str: str) -> dtype.DType:
     return _MAG_DTYPE_NAMES[dtype_str]
+
 
 def fmt_bytes(n: float) -> str:
     for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
@@ -573,6 +575,7 @@ def build_pipeline_metadata(comps: dict[str, dict[str, Any]]) -> dict[str, Any]:
         PIPELINE_COMPONENTS_KEY: dict(comps),
     }
 
+
 def convert_pipeline(
     repo: str,
     comps: list[PipelineComponent],
@@ -667,12 +670,7 @@ def convert_pipeline(
 def build_arg_parser(description: str, *, default_model: str, known_models: Iterable[str] = ()) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     known = ', '.join(sorted(known_models))
-    parser.add_argument(
-        '--model',
-        type=str,
-        default=default_model,
-        help=f'HF repo model name{f" (known: {known})" if known else ""}',
-    )
+    parser.add_argument('--model', type=str, default=default_model, help=f'HF repo model name{f" (known: {known})" if known else ""}')
     parser.add_argument('--out', type=str, default=None, help='Snapshot output path, defaults to <model>-<dtype>.mag in the working directory')
     parser.add_argument('--no-model-card', dest='model_card', action='store_false', help='Skip writing model_card.md')
     parser.set_defaults(model_card=True)

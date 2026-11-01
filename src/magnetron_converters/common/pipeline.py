@@ -26,17 +26,9 @@ JsonValue = int | float | str | bool | None
 TargetMap = dict[str, tuple[tuple[int, ...], dtype.DType]]
 ManifestRow = tuple[str, tuple[int, ...], str]
 
-_TORCH_FOR_MAG: dict[dtype.DType, torch.dtype] = {
-    dtype.float16: torch.float16,
-    dtype.bfloat16: torch.bfloat16,
-    dtype.float32: torch.float32,
-}
+_TORCH_FOR_MAG: dict[dtype.DType, torch.dtype] = {dtype.float16: torch.float16, dtype.bfloat16: torch.bfloat16, dtype.float32: torch.float32}
 
-_MAG_FOR_STR: dict[str, dtype.DType] = {
-    'float16': dtype.float16,
-    'bfloat16': dtype.bfloat16,
-    'float32': dtype.float32,
-}
+_MAG_FOR_STR: dict[str, dtype.DType] = {'float16': dtype.float16, 'bfloat16': dtype.bfloat16, 'float32': dtype.float32}
 
 
 def mag_to_torch_dtype(mag_dtype: dtype.DType) -> torch.dtype:
@@ -150,14 +142,7 @@ def stream_convert(
 
 
 def write_model_card(
-    path: str,
-    *,
-    repo: str,
-    snap_file: str,
-    mag_dtype: dtype.DType,
-    cfg: object,
-    tensor_rows: list[ManifestRow],
-    config_heading: str,
+    path: str, *, repo: str, snap_file: str, mag_dtype: dtype.DType, cfg: object, tensor_rows: list[ManifestRow], config_heading: str
 ) -> None:
     tensor_rows = sorted(tensor_rows, key=lambda x: x[0])
     model_name = repo.split('/')[-1]

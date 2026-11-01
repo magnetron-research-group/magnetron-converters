@@ -6,12 +6,15 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "huggingface-hub>=2.2.0",
-    "magnetron>=0.2.2",
+    "magnetron>=0.2.3",
     "rich>=15.0.0",
     "ruff>=0.17.0",
     "safetensors>=0.8.0",
     "torch>=2.14.1",
 ]
+
+[tool.uv] # We always want to use latest magnetron
+upgrade-package = ["magnetron"]
 
 [project.scripts]
 convert-whisper = "magnetron_converters.converters.whisper:main"
@@ -54,6 +57,8 @@ ignore = [
     "E702",
     "ANN401",
 ]
+
+
 
 [tool.ruff.lint.isort]
 combine-as-imports = true

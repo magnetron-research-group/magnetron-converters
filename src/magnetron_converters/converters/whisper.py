@@ -124,12 +124,10 @@ def convert(
 
 
 def main() -> None:
-    parser = common.build_arg_parser(
-        'Convert a Hugging Face Whisper model to the Magnetron snapshot format', default_model='openai/whisper-base', known_models=_KNOWN_MODELS
-    )
+    parser = common.build_arg_parser('Convert a Hugging Face Whisper model to the Magnetron snapshot format', known_models=_KNOWN_MODELS)
     args = parser.parse_args()
     convert(
-        args.model,
+        common.select_model(args.model, _KNOWN_MODELS, family='whisper'),
         common.mag_dtype_from_str(args.dtype),
         args.out,
         write_model_card=args.model_card,

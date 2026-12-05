@@ -26,6 +26,7 @@ JsonValue = int | float | str | bool | None
 TargetMap = dict[str, tuple[tuple[int, ...], DType]]
 ManifestRow = tuple[str, tuple[int, ...], str]
 
+
 def iter_safetensor_shards(repo_dir: str) -> list[str]:
     index_path = os.path.join(repo_dir, 'model.safetensors.index.json')
     if os.path.exists(index_path):

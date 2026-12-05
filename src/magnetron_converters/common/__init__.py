@@ -14,6 +14,7 @@ import glob
 import json
 import math
 import os
+import sys
 import time
 
 from collections.abc import Callable, Iterable
@@ -45,14 +46,18 @@ _TORCH_FOR_MAG: dict[DType, torch.dtype] = {DType.f16: torch.float16, DType.bf16
 _MAG_DTYPE_NAMES: dict[str, DType] = {dt.name: dt for dt in _TORCH_FOR_MAG}
 _MAG_FOR_STR: dict[str, DType] = {'float16': DType.f16, 'bfloat16': DType.bf16, 'float32': DType.f32}
 
+
 def mag_dtype_from_str(dtype_str: str) -> DType:
     return _MAG_DTYPE_NAMES[dtype_str]
+
 
 def mag_to_torch_dtype(mag_dtype: DType) -> torch.dtype:
     return _TORCH_FOR_MAG[mag_dtype]
 
+
 def mag_dtype_from_str(dtype_str: str) -> DType:
     return _MAG_FOR_STR[dtype_str]
+
 
 def fmt_bytes(n: float) -> str:
     for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
@@ -674,10 +679,12 @@ def convert_pipeline(
     return snap_file
 
 
-def build_arg_parser(description: str, *, default_model: str, known_models: Iterable[str] = ()) -> argparse.ArgumentParser:
+def build_arg_parser(description: str, *, known_models: Iterable[str] = ()) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
-    known = ', '.join(sorted(known_models))
-    parser.add_argument('--model', type=str, default=default_model, help=f'HF repo model name{f" (known: {known})" if known else ""}')
+    known = ', '.join(known_models)
+    parser.add_argument(
+        '--model', type=str, default=None, help=f'HF repo id, or a short name of a known model{f" ({known})" if known else ""}; prompts when omitted'
+    )
     parser.add_argument('--out', type=str, default=None, help='Snapshot output path, defaults to <model>-<dtype>.mag in the working directory')
     parser.add_argument('--no-model-card', dest='model_card', action='store_false', help='Skip writing model_card.md')
     parser.set_defaults(model_card=True)
@@ -689,3 +696,58 @@ def build_arg_parser(description: str, *, default_model: str, known_models: Iter
     )
     parser.add_argument('--dtype', type=str, default='bfloat16', choices=sorted(_MAG_DTYPE_NAMES.keys()), help='Data type for Magnetron tensors')
     return parser
+
+
+def _short_name(repo: str) -> str:
+    return repo.rsplit('/', 1)[-1]
+
+
+def _print_models(models: list[str], header: str, *, numbered: bool = True) -> None:
+    console.print(header, style='bold')
+    for i, repo in enumerate(models, 1):
+        console.print(f'  [cyan]{i}[/cyan]) {repo}' if numbered else f'  - {repo}')
+
+
+def select_model(model: str | None, known_models: Iterable[str], *, family: str = '') -> str:
+    models = list(known_models)
+    if model is None:
+        if not models:
+            raise SystemExit('No model given, pass --model <hf-repo>')
+        _print_models(models, 'Available models:')
+        if not sys.stdin.isatty():
+            raise SystemExit('No model given, pass --model with one of the models above')
+        while True:
+            try:
+                choice = console.input(f'Select a model [1-{len(models)}, or a name]: ').strip()
+            except EOFError, KeyboardInterrupt:
+                console.print()
+                raise SystemExit(1) from None
+            if not choice:
+                continue
+            try:
+                return select_model(choice, models, family=family)
+            except SystemExit as e:
+                console.print(str(e), style='red')
+    if model.isdigit() and models:
+        idx = int(model)
+        if 1 <= idx <= len(models):
+            return models[idx - 1]
+        raise SystemExit(f'Model index {idx} out of range 1-{len(models)}')
+    if model in models:
+        return model
+    key = model.lower().removeprefix(f'{family}-') if family else model.lower()
+    sizes = {repo: _short_name(repo).lower().removeprefix(f'{family}-') if family else _short_name(repo).lower() for repo in models}
+    exact = [repo for repo, size in sizes.items() if size == key or _short_name(repo).lower() == model.lower()]
+    if len(exact) == 1:
+        return exact[0]
+    matches = [repo for repo, size in sizes.items() if size.startswith(key)]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        _print_models(matches, f'"{model}" is ambiguous, matching models:', numbered=False)
+        raise SystemExit(f'Pick one of the models matching "{model}"')
+    if '/' in model:
+        return model
+    if models:
+        _print_models(models, 'Available models:')
+    raise SystemExit(f'Unknown model "{model}"')

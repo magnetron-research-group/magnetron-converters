@@ -273,7 +273,7 @@ requires-dist = [
 [[package]]
 name = "magnetron-models"
 version = "0.1.0"
-source = { git = "https://github.com/magnetron-research-group/magnetron-models?branch=main#1a3a920deeb82a830abbc2ef5bbe309053ae9809" }
+source = { git = "https://github.com/magnetron-research-group/magnetron-models?branch=main#482ce379b805e58e9a96922ff5569df5d0779d6c" }
 dependencies = [
     { name = "magnetron" },
 ]

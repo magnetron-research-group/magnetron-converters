@@ -20,24 +20,11 @@ from typing import Any
 import torch
 from safetensors import safe_open
 
-from magnetron import SnapshotWriter, dtype
+from magnetron import SnapshotWriter, DType
 
 JsonValue = int | float | str | bool | None
-TargetMap = dict[str, tuple[tuple[int, ...], dtype.DType]]
+TargetMap = dict[str, tuple[tuple[int, ...], DType]]
 ManifestRow = tuple[str, tuple[int, ...], str]
-
-_TORCH_FOR_MAG: dict[dtype.DType, torch.dtype] = {dtype.float16: torch.float16, dtype.bfloat16: torch.bfloat16, dtype.float32: torch.float32}
-
-_MAG_FOR_STR: dict[str, dtype.DType] = {'float16': dtype.float16, 'bfloat16': dtype.bfloat16, 'float32': dtype.float32}
-
-
-def mag_to_torch_dtype(mag_dtype: dtype.DType) -> torch.dtype:
-    return _TORCH_FOR_MAG[mag_dtype]
-
-
-def mag_dtype_from_str(dtype_str: str) -> dtype.DType:
-    return _MAG_FOR_STR[dtype_str]
-
 
 def iter_safetensor_shards(repo_dir: str) -> list[str]:
     index_path = os.path.join(repo_dir, 'model.safetensors.index.json')

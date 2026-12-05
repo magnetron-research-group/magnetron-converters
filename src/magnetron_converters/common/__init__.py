@@ -21,7 +21,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
 from typing import Any
 
-from magnetron import Tensor, dtype
+from magnetron import Tensor, DType
 from magnetron.snapshot import SnapshotWriter
 
 from magnetron._magnetron_bindings import SnapshotStreamReader
@@ -37,15 +37,22 @@ console = Console()
 
 _SKIPPED_HF_SUFFIXES: frozenset[str] = frozenset({'rotary_emb.inv_freq'})
 _DROPPED_MAG_PREFIXES: tuple[str, ...] = ('visual.', 'vision_tower.', 'mtp.')
-_TORCH_DTYPE_TO_MAG: dict[dtype.DType, torch.dtype] = {dtype.float16: torch.float16, dtype.bfloat16: torch.bfloat16, dtype.float32: torch.float32}
-_MAG_DTYPE_NAMES: dict[str, dtype.DType] = {dt.name: dt for dt in _TORCH_DTYPE_TO_MAG}
 
 MagKeyFor = Callable[[str], str | None]
 
 
-def mag_dtype_from_str(dtype_str: str) -> dtype.DType:
+_TORCH_FOR_MAG: dict[DType, torch.dtype] = {DType.f16: torch.float16, DType.bf16: torch.bfloat16, DType.f32: torch.float32}
+_MAG_DTYPE_NAMES: dict[str, DType] = {dt.name: dt for dt in _TORCH_FOR_MAG}
+_MAG_FOR_STR: dict[str, DType] = {'float16': DType.f16, 'bfloat16': DType.bf16, 'float32': DType.f32}
+
+def mag_dtype_from_str(dtype_str: str) -> DType:
     return _MAG_DTYPE_NAMES[dtype_str]
 
+def mag_to_torch_dtype(mag_dtype: DType) -> torch.dtype:
+    return _TORCH_FOR_MAG[mag_dtype]
+
+def mag_dtype_from_str(dtype_str: str) -> DType:
+    return _MAG_FOR_STR[dtype_str]
 
 def fmt_bytes(n: float) -> str:
     for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
@@ -119,14 +126,14 @@ class TensorPlan:
     hf_key: str
     mag_key: str
     shape: tuple[int, ...]
-    dtype: dtype.DType
+    dtype: DType
 
     @property
     def numbytes(self) -> int:
         return math.prod(self.shape) * self.dtype.size
 
 
-def plan_tensors(repo_dir: str, *, mag_key_for: MagKeyFor, dtype_for: Callable[[str], dtype.DType], shard_stem: str = 'model') -> list[TensorPlan]:
+def plan_tensors(repo_dir: str, *, mag_key_for: MagKeyFor, dtype_for: Callable[[str], DType], shard_stem: str = 'model') -> list[TensorPlan]:
     plan: list[TensorPlan] = []
     seen: dict[str, str] = {}
     for shard in iter_safetensor_shards(repo_dir, shard_stem):
@@ -148,9 +155,9 @@ def plan_tensors(repo_dir: str, *, mag_key_for: MagKeyFor, dtype_for: Callable[[
     return plan
 
 
-def dtype_policy(mag_dtype: dtype.DType, fp32_suffixes: Iterable[str] = ()) -> Callable[[str], dtype.DType]:
+def dtype_policy(mag_dtype: DType, fp32_suffixes: Iterable[str] = ()) -> Callable[[str], DType]:
     keep = tuple(fp32_suffixes)
-    return lambda mag_key: dtype.float32 if mag_key.endswith(keep) else mag_dtype
+    return lambda mag_key: DType.f32 if mag_key.endswith(keep) else mag_dtype
 
 
 def check_shapes(plan: list[TensorPlan], expected: dict[str, tuple[int, ...]]) -> None:
@@ -181,7 +188,7 @@ def check_layers(plan: list[TensorPlan], num_hidden_layers: int, attn_module_for
 def _load_one(entry: TensorPlan) -> Tensor:
     with safe_open(entry.shard, framework='pt') as f:
         src = f.get_tensor(entry.hf_key)
-        src = src.to(_TORCH_DTYPE_TO_MAG[entry.dtype]).contiguous()
+        src = src.to(mag_to_torch_dtype(entry.dtype)).contiguous()
         out = Tensor(src, dtype=entry.dtype)
     del src
     return out
@@ -191,7 +198,7 @@ def _load_one(entry: TensorPlan) -> Tensor:
 class SnapshotStats:
     repo: str
     snap_file: str
-    mag_dtype: dtype.DType
+    mag_dtype: DType
     tensor_count: int
     payload_numbytes: int
     blob_numbytes: int
@@ -255,7 +262,7 @@ def _plan_stats(
     snap_file: str,
     *,
     repo: str,
-    mag_dtype: dtype.DType,
+    mag_dtype: DType,
     plan: list[TensorPlan],
     metadata: dict[str, Any],
     source_numbytes: int,
@@ -344,7 +351,7 @@ def convert_repo(
     repo_dir: str,
     plan: list[TensorPlan],
     *,
-    mag_dtype: dtype.DType,
+    mag_dtype: DType,
     arch: str,
     model: str,
     cfg: object,
@@ -457,7 +464,7 @@ class PipelineComponent:
     comp: str
     arch: str
     repo_dir: str
-    mag_dtype: dtype.DType
+    mag_dtype: DType
     cfg: object
     config_title: str
     plan: list[TensorPlan]
@@ -580,7 +587,7 @@ def convert_pipeline(
     repo: str,
     comps: list[PipelineComponent],
     *,
-    mag_dtype: dtype.DType,
+    mag_dtype: DType,
     model: str,
     out: str | None = None,
     write_model_card: bool = False,

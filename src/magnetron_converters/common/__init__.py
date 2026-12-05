@@ -672,7 +672,7 @@ def convert_pipeline(
     return snap_file
 
 
-def build_arg_parser(description: str, *, known_models: Iterable[str] = ()) -> argparse.ArgumentParser:
+def build_arg_parser(description: str, *, known_models: Iterable[str] = (), default_dtype: str = 'bfloat16') -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     known = ', '.join(known_models)
     parser.add_argument(
@@ -687,7 +687,7 @@ def build_arg_parser(description: str, *, known_models: Iterable[str] = ()) -> a
         action='store_true',
         help='Write only the model card, no snapshot: sizes come from the conversion plan, or from the .mag already sitting at --out',
     )
-    parser.add_argument('--dtype', type=str, default='bfloat16', choices=sorted(_MAG_FOR_STR.keys()), help='Data type for Magnetron tensors')
+    parser.add_argument('--dtype', type=str, default=default_dtype, choices=sorted(_MAG_FOR_STR.keys()), help='Data type for Magnetron tensors')
     return parser
 
 

@@ -124,7 +124,9 @@ def convert(
 
 
 def main() -> None:
-    parser = common.build_arg_parser('Convert a Hugging Face Whisper model to the Magnetron snapshot format', known_models=_KNOWN_MODELS)
+    parser = common.build_arg_parser(
+        'Convert a Hugging Face Whisper model to the Magnetron snapshot format', known_models=_KNOWN_MODELS, default_dtype='float16'
+    )
     args = parser.parse_args()
     convert(
         common.select_model(args.model, _KNOWN_MODELS, family='whisper'),

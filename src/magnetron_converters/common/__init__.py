@@ -43,12 +43,7 @@ MagKeyFor = Callable[[str], str | None]
 
 
 _TORCH_FOR_MAG: dict[DType, torch.dtype] = {DType.f16: torch.float16, DType.bf16: torch.bfloat16, DType.f32: torch.float32}
-_MAG_DTYPE_NAMES: dict[str, DType] = {dt.name: dt for dt in _TORCH_FOR_MAG}
 _MAG_FOR_STR: dict[str, DType] = {'float16': DType.f16, 'bfloat16': DType.bf16, 'float32': DType.f32}
-
-
-def mag_dtype_from_str(dtype_str: str) -> DType:
-    return _MAG_DTYPE_NAMES[dtype_str]
 
 
 def mag_to_torch_dtype(mag_dtype: DType) -> torch.dtype:
@@ -310,11 +305,11 @@ def _write_model_card(
         f.write(f'# {model_name} Magnetron Snapshot\n\n')
         f.write(f'This repository contains a Magnetron snapshot converted from the original Hugging Face model `{repo}`.\n\n')
         f.write('The snapshot is intended for inference with the Magnetron runtime. ')
-        f.write(f'All convertible tensors are stored using `{stats.mag_dtype.short_name}` where applicable.\n\n')
+        f.write(f'All convertible tensors are stored using `{stats.mag_dtype.name}` where applicable.\n\n')
         f.write('## Model details\n\n')
         f.write(f'- **Source model:** `{repo}`\n')
         f.write(f'- **Snapshot file:** `{stats.snap_file}`\n')
-        f.write(f'- **Magnetron dtype mode:** `{stats.mag_dtype.short_name}`\n')
+        f.write(f'- **Magnetron dtype mode:** `{stats.mag_dtype.name}`\n')
         f.write(f'- **Tokenizer:** {"embedded in the snapshot metadata" if has_tokenizer else "not included, bring your own"}\n\n')
         f.write('## Snapshot\n\n')
         if stats.planned:
@@ -338,7 +333,7 @@ def _write_model_card(
         rows = [(e.mag_key, e.shape, e.dtype) for e in plan] + [(k, t.shape, t.dtype) for k, t in extra_tensors.items()]
         for key, shape, dt in sorted(rows, key=lambda r: r[0]):
             shape_s = 'x'.join(str(x) for x in shape)
-            f.write(f'| `{key}` | `{shape_s}` | `{dt.short_name}` |\n')
+            f.write(f'| `{key}` | `{shape_s}` | `{dt.name}` |\n')
 
 
 def _print_stats(stats: SnapshotStats) -> None:
@@ -379,7 +374,7 @@ def convert_repo(
     total_bytes = sum(entry.numbytes for entry in plan) + sum(t.numel * t.dtype.size for t in extra_tensors.values())
     source_numbytes = sum(os.path.getsize(shard) for shard in dict.fromkeys(entry.shard for entry in plan))
     tokenizer_numbytes = len(tokenizer_json.encode('utf-8')) if tokenizer_json else 0
-    snap_file: str = out or f'{repo.split("/")[-1].lower()}-{mag_dtype.short_name}.mag'
+    snap_file: str = out or f'{repo.split("/")[-1].lower()}-{mag_dtype.name}.mag'
 
     metadata: dict[str, Any] = {
         'src_repo': repo,
@@ -396,9 +391,7 @@ def convert_repo(
         metadata['tokenizer_json'] = tokenizer_json
 
     if card_only:
-        console.print(
-            f'Planning {len(plan)} tensors ({fmt_bytes(total_bytes)} of {mag_dtype.short_name}) for {snap_file}, no weights written', style='dim'
-        )
+        console.print(f'Planning {len(plan)} tensors ({fmt_bytes(total_bytes)} of {mag_dtype.name}) for {snap_file}, no weights written', style='dim')
         stats = _plan_stats(
             snap_file,
             repo=repo,
@@ -410,7 +403,7 @@ def convert_repo(
             extra_tensors=extra_tensors,
         )
     else:
-        console.print(f'Writing {len(plan)} tensors ({fmt_bytes(total_bytes)} of {mag_dtype.short_name}) to {snap_file}', style='dim')
+        console.print(f'Writing {len(plan)} tensors ({fmt_bytes(total_bytes)} of {mag_dtype.name}) to {snap_file}', style='dim')
         start = time.perf_counter()
         with SnapshotWriter(snap_file, metadata) as snap:
             for entry in plan:
@@ -509,12 +502,12 @@ def _write_pipeline_model_card(path: str, *, stats: SnapshotStats, comps: list[P
         f.write(f'This repository contains a Magnetron pipeline snapshot converted from the original Hugging Face model `{repo}`.\n\n')
         f.write('The snapshot is intended for inference with the Magnetron runtime. It holds every network of the pipeline ')
         f.write(f'({", ".join(c.comp for c in comps)}) in one file; tensors are named `<network>.<name>`. ')
-        f.write(f'All convertible tensors are stored using `{stats.mag_dtype.short_name}` where applicable.\n\n')
+        f.write(f'All convertible tensors are stored using `{stats.mag_dtype.name}` where applicable.\n\n')
         f.write('## Model details\n\n')
         f.write(f'- **Source model:** `{repo}`\n')
         f.write(f'- **Snapshot file:** `{stats.snap_file}`\n')
-        f.write(f'- **Magnetron dtype mode:** `{stats.mag_dtype.short_name}`\n')
-        f.write(f'- **Networks:** {", ".join(f"`{c.comp}` ({c.mag_dtype.short_name})" for c in comps)}\n')
+        f.write(f'- **Magnetron dtype mode:** `{stats.mag_dtype.name}`\n')
+        f.write(f'- **Networks:** {", ".join(f"`{c.comp}` ({c.mag_dtype.name})" for c in comps)}\n')
         f.write(f'- **Tokenizer:** {"embedded in the snapshot metadata" if has_tokenizer else "not included, bring your own"}\n\n')
         f.write('## Snapshot\n\n')
         if stats.planned:
@@ -539,7 +532,7 @@ def _write_pipeline_model_card(path: str, *, stats: SnapshotStats, comps: list[P
         for comp in comps:
             for entry in sorted(comp.plan, key=lambda e: e.mag_key):
                 shape_s = 'x'.join(str(x) for x in entry.shape)
-                f.write(f'| `{comp.key(entry.mag_key)}` | `{shape_s}` | `{entry.dtype.short_name}` |\n')
+                f.write(f'| `{comp.key(entry.mag_key)}` | `{shape_s}` | `{entry.dtype.name}` |\n')
 
 
 PIPELINE_COMPONENTS_KEY: str = 'comps'
@@ -610,7 +603,7 @@ def convert_pipeline(
     entries: list[tuple[PipelineComponent, TensorPlan]] = [(comp, entry) for comp in comps for entry in comp.plan]
     total_bytes = sum(entry.numbytes for _, entry in entries)
     source_numbytes = sum(os.path.getsize(shard) for shard in dict.fromkeys(entry.shard for _, entry in entries))
-    snap_file: str = out or f'{repo.split("/")[-1].lower()}-{mag_dtype.short_name}.mag'
+    snap_file: str = out or f'{repo.split("/")[-1].lower()}-{mag_dtype.name}.mag'
     summary: str = ', '.join(f'{comp.comp} {len(comp.plan)} tensors' for comp in comps)
 
     if card_only:
@@ -694,7 +687,7 @@ def build_arg_parser(description: str, *, known_models: Iterable[str] = ()) -> a
         action='store_true',
         help='Write only the model card, no snapshot: sizes come from the conversion plan, or from the .mag already sitting at --out',
     )
-    parser.add_argument('--dtype', type=str, default='bfloat16', choices=sorted(_MAG_DTYPE_NAMES.keys()), help='Data type for Magnetron tensors')
+    parser.add_argument('--dtype', type=str, default='bfloat16', choices=sorted(_MAG_FOR_STR.keys()), help='Data type for Magnetron tensors')
     return parser
 
 

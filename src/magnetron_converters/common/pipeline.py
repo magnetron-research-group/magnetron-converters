@@ -20,7 +20,10 @@ from typing import Any
 import torch
 from safetensors import safe_open
 
-from magnetron import SnapshotWriter, DType
+from magnetron import DType
+from magnetron.snapshot import SnapshotWriter
+
+from magnetron_converters.common import mag_to_torch_dtype
 
 JsonValue = int | float | str | bool | None
 TargetMap = dict[str, tuple[tuple[int, ...], DType]]
@@ -70,67 +73,81 @@ def stream_convert(
     targets: TargetMap,
     shards: list[str],
     hf_key_for: Callable[[str], str],
-    mag_dtype: dtype.DType,
+    mag_dtype: DType,
     torch_dtype: torch.dtype,
     meta: Mapping[str, Any],
     aliases: Mapping[str, str] | None = None,
-    on_missing: Callable[[str, tuple[int, ...], dtype.DType], torch.Tensor | None] | None = None,
+    on_missing: Callable[[str, tuple[int, ...], DType], torch.Tensor | None] | None = None,
     verbose: bool = True,
 ) -> list[ManifestRow]:
     aliases = dict(aliases or {})
-    manifest: list[ManifestRow] = []
     owned = {k: v for k, v in targets.items() if k not in aliases}
-    remaining = dict(owned)
 
-    with SnapshotWriter(snap_file) as snap:
-        snap.meta = dict(meta)
-        for key, (shape, target_dtype) in owned.items():
-            snap.declare(key, target_dtype, list(shape))
-        for key, target in aliases.items():
-            shape, _ = targets[key]
-            snap.alias(key, target, list(shape))
-            manifest.append((key, tuple(shape), targets[key][1].short_name))
+    # The writer's data section is append-only: tensors must be written in declared order.
+    # Map each owned key to the shard holding it, so declaration order follows shard order.
+    shard_of: dict[str, str] = {}
+    for shard_path in shards:
+        with safe_open(shard_path, framework='pt', device='cpu') as shard:
+            available = set(shard.keys())
+        for key in owned:
+            if key not in shard_of and hf_key_for(key) in available:
+                shard_of[key] = shard_path
+    order = [key for shard_path in shards for key in owned if shard_of.get(key) == shard_path]
+    order += [key for key in owned if key not in shard_of]
+
+    missing_cache: dict[str, torch.Tensor] = {}
+
+    def load(key: str) -> torch.Tensor:
+        shape, target_dtype = targets[key]
+        if key in shard_of:
+            hf_key = hf_key_for(key)
+            with safe_open(shard_of[key], framework='pt', device='cpu') as shard:
+                src = shard.get_tensor(hf_key)
+            if tuple(src.shape) != tuple(shape):
+                raise RuntimeError(f'Shape mismatch for {key}: {tuple(src.shape)} != {tuple(shape)}')
             if verbose:
-                print(f'Aliasing {key} -> {target} (shares bytes, costs nothing)')
-        snap.commit_layout()
+                print(f'Converting {hf_key} -> {key} shape={tuple(src.shape)} dtype={target_dtype.name}')
+            cast_to = torch_dtype if target_dtype == mag_dtype else mag_to_torch_dtype(target_dtype)
+            return src.to(cast_to).contiguous()
+        if key not in missing_cache:
+            replacement = on_missing(key, tuple(shape), target_dtype) if on_missing else None
+            if replacement is None:
+                raise KeyError(f'Missing HF weights for magnetron keys: {sorted(k for k in owned if k not in shard_of)}')
+            missing_cache[key] = replacement.contiguous()
+        return missing_cache[key]
 
-        for shard_path in shards:
-            if not remaining:
-                break
-            with safe_open(shard_path, framework='pt', device='cpu') as shard:
-                available = set(shard.keys())
-                for key in list(remaining.keys()):
-                    hf_key = hf_key_for(key)
-                    if hf_key not in available:
-                        continue
-                    shape, target_dtype = remaining[key]
-                    src = shard.get_tensor(hf_key)
-                    if tuple(src.shape) != tuple(shape):
-                        raise RuntimeError(f'Shape mismatch for {key}: {tuple(src.shape)} != {tuple(shape)}')
-                    if verbose:
-                        print(f'Converting {hf_key} -> {key} shape={tuple(src.shape)} dtype={target_dtype.short_name}')
-                    cast_to = torch_dtype if target_dtype == mag_dtype else mag_to_torch_dtype(target_dtype)
-                    out = src.to(cast_to).contiguous()
-                    snap.write(key, torch_buffer(out))
-                    manifest.append((key, tuple(shape), target_dtype.short_name))
-                    del src, out
-                    remaining.pop(key)
+    manifest: list[ManifestRow] = []
+    with SnapshotWriter(snap_file, dict(meta)) as snap:
+        for key in order:
+            shape, target_dtype = targets[key]
+            snap.declare(key, list(shape), target_dtype)
+        for key in aliases:
+            shape, target_dtype = targets[key]
+            snap.declare(key, list(shape), target_dtype)
 
-        if remaining:
-            for key in list(remaining.keys()):
-                shape, target_dtype = remaining[key]
-                replacement = on_missing(key, tuple(shape), target_dtype) if on_missing else None
-                if replacement is None:
-                    raise KeyError(f'Missing HF weights for magnetron keys: {sorted(remaining.keys())}')
-                snap.write(key, torch_buffer(replacement.contiguous()))
-                manifest.append((key, tuple(shape), target_dtype.short_name))
-                remaining.pop(key)
+        for key in order:
+            out = load(key)
+            snap.write(key, torch_buffer(out))
+            manifest.append((key, tuple(targets[key][0]), targets[key][1].name))
+            del out
+
+        # The writer has no aliasing: an alias stores its own copy of the target's bytes.
+        for key, target in aliases.items():
+            shape, target_dtype = targets[key]
+            if target_dtype != targets[target][1]:
+                raise RuntimeError(f'Alias {key} is {target_dtype.name} but its target {target} is {targets[target][1].name}')
+            if verbose:
+                print(f'Aliasing {key} -> {target} (stored as a copy)')
+            out = load(target)
+            snap.write(key, torch_buffer(out.reshape(tuple(shape))))
+            manifest.append((key, tuple(shape), target_dtype.name))
+            del out
 
     return manifest
 
 
 def write_model_card(
-    path: str, *, repo: str, snap_file: str, mag_dtype: dtype.DType, cfg: object, tensor_rows: list[ManifestRow], config_heading: str
+    path: str, *, repo: str, snap_file: str, mag_dtype: DType, cfg: object, tensor_rows: list[ManifestRow], config_heading: str
 ) -> None:
     tensor_rows = sorted(tensor_rows, key=lambda x: x[0])
     model_name = repo.split('/')[-1]
@@ -138,11 +155,11 @@ def write_model_card(
         f.write(f'# {model_name} Magnetron Snapshot\n\n')
         f.write(f'This repository contains a Magnetron snapshot converted from the original Hugging Face model `{repo}`.\n\n')
         f.write('The snapshot is intended for inference with the Magnetron runtime. ')
-        f.write(f'All convertible tensors are stored using `{mag_dtype.short_name}` where applicable.\n\n')
+        f.write(f'All convertible tensors are stored using `{mag_dtype.name}` where applicable.\n\n')
         f.write('## Model details\n\n')
         f.write(f'- **Source model:** `{repo}`\n')
         f.write(f'- **Snapshot file:** `{snap_file}`\n')
-        f.write(f'- **Magnetron dtype mode:** `{mag_dtype.short_name}`\n')
+        f.write(f'- **Magnetron dtype mode:** `{mag_dtype.name}`\n')
         f.write(f'- **Tensor count:** `{len(tensor_rows)}`\n\n')
         f.write(f'## {config_heading}\n\n')
         f.write('| Field | Value |\n')
